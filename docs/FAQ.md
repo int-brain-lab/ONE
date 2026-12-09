@@ -107,6 +107,17 @@ To log in as someone else temporarily:
 one.alyx.authenticate(username='other_user', cache_token=False, force=True)
 ```
 
+## How do I stop ONE remembering my login?
+By default ONE saves your login token so you are not asked for your password again. To log in
+without saving it, for example on a shared computer, pass `stay_logged_in=False`:
+```python
+from one.api import ONE
+one = ONE(username='my_user', password='my_password', stay_logged_in=False)
+```
+This applies to every login that instance makes, including when you are prompted for a password.
+Logging in this way also removes any token previously saved for you. Without a password, however,
+ONE uses an already saved token rather than logging in again: call `one.alyx.logout()` to remove it.
+
 ## How do I sign in if my account has no password?
 Accounts created through an identity provider such as ORCiD have no password. They authenticate
 with an API token instead, shown on the database's `/me` page (for the public database,

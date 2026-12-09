@@ -920,6 +920,8 @@ class AlyxClient:
     """str: The Alyx username."""
     base_url = None
     """str: The Alyx database URL."""
+    stay_logged_in = True
+    """bool: Whether new auth tokens are cached; the default for `authenticate`'s `cache_token`."""
     max_retry_attempts = 8
     """int: The maximum number of retry attempts for REST requests in case of throttling."""
     max_retry_wait_seconds = 300.  # 5 minutes
@@ -936,6 +938,7 @@ class AlyxClient:
         silent=False,
         cache_rest='GET',
         token=None,
+        stay_logged_in=True,
     ):
         """Create a client instance that allows to GET and POST to the Alyx server.
 
@@ -960,10 +963,14 @@ class AlyxClient:
         cache_rest : str, None
             Which type of http method to apply cache to; if '*', all requests are cached.
         stay_logged_in : bool
-            If true, auth token is cached.
+            If true (default), auth tokens obtained by this client are cached for subsequent
+            sessions. This is the default for the `cache_token` arg of `authenticate`, including
+            the logins made on instantiation and on the first request. A token already cached
+            by an earlier session is still used; use `logout` to remove it.
 
         """
         self.silent = silent
+        self.stay_logged_in = stay_logged_in
         self._par = one.params.get(client=base_url, silent=self.silent, username=username)
         self.base_url = base_url or self._par.ALYX_URL
         self._par = self._par.set('CACHE_DIR', cache_dir or self._par.CACHE_DIR)
@@ -1174,7 +1181,7 @@ class AlyxClient:
             message = r.text
         raise requests.HTTPError(r.status_code, rest_query, message, response=r)
 
-    def authenticate(self, username=None, password=None, cache_token=True, force=False,
+    def authenticate(self, username=None, password=None, cache_token=None, force=False,
                      token=None):
         """Fetch token from the Alyx REST API for authenticating request headers.
 
@@ -1194,8 +1201,10 @@ class AlyxClient:
         password : str
             Alyx password.  If None, token not cached and not silent, user is prompted for a
             password or, failing that, a token.
-        cache_token : bool
-            If true, the token is cached for subsequent auto-logins.
+        cache_token : bool, optional
+            If true, the token is cached for subsequent auto-logins. If false, it is not, and any
+            token previously cached for this user is removed. Defaults to the `stay_logged_in`
+            attribute. Passing a value affects this call only.
         force : bool
             If true, any cached token is ignored.
         token : str, dict
@@ -1300,6 +1309,8 @@ class AlyxClient:
             # as a puzzling failure on the first real query. The check also reports who the
             # token belongs to, which is the one credential that can name its own owner.
             username = self._resolve_token_user(username)
+        if cache_token is None:
+            cache_token = self.stay_logged_in
         if cache_token:
             # Update saved pars
             par = one.params.get(client=self.base_url, silent=True)

@@ -5,6 +5,7 @@ This release adds support for Alyx data notices, which describe known issues wit
 
 ### Added
 
+- AlyxClient `stay_logged_in` kwarg and attribute set whether auth tokens are cached; it is the default for `authenticate`'s `cache_token` arg
 - OneAlyx.list_notices method lists the data notices covering given sessions and/or datasets
 - one.alf.spec.NoticeImportance enumeration of data notice importance levels
 - Documentation on listing data notices, which may explain dataset QC values and should be read before analysis
