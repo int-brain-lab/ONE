@@ -1294,10 +1294,12 @@ class TestOneAlyx(unittest.TestCase):
             'name': str(datetime.date.today() - datetime.timedelta(days=5)) + 'a',
             'description': 'Lorem ipsum dolor sit amet, consectetur adipiscing elit.'
         }
+        # Only superusers may change revisions, so a 400 means an earlier run already made it
         try:
-            self.one.alyx.rest('revisions', 'partial_update', id=record['name'], data=record)
-        except HTTPError:
             self.one.alyx.rest('revisions', 'create', data=record)
+        except HTTPError as ex:
+            if ex.response.status_code != 400:
+                raise
         self.one.describe_revision(record['name'])
         self.assertEqual(record['description'], mock_stdout.getvalue().strip())
         self.one.describe_revision('foobar')
