@@ -51,7 +51,7 @@ import one.api  # required for patching SAVE_ON_DELETE
 from one.api import ONE, One, OneAlyx
 from one.util import (
     validate_date_range, index_last_before, filter_datasets, _collection_spec,
-    filter_revision_last_before, parse_id, autocomplete, LazyId
+    filter_revision_last_before, parse_id, autocomplete, LazyId, log_dataset_qc
 )
 from one.webclient import AlyxClient
 import one.params
@@ -651,6 +651,27 @@ class TestONECache(unittest.TestCase):
         with self.assertRaises(alferr.ALFMultipleObjectsFound):
             self.one.get_details(eid)
 
+    def test_load_logs_qc(self):
+        """Test the load methods log the QC of datasets each time they're loaded."""
+        eid = self.one._cache['datasets'].index.get_level_values(0)[0]
+        dsets = self.one._cache['datasets'].loc[eid]
+        dsets = dsets[~dsets['rel_path'].str.contains('#')]  # avoid revisions
+        dids = dsets.index[:2]
+        # The fixture datasets have no QC set
+        with self.assertNoLogs('one.data.qc', logging.INFO):
+            self.one.load_dataset(eid, dsets.loc[dids[0], 'rel_path'], download_only=True)
+        for did, value in zip(dids, ('FAIL', 'WARNING')):
+            self.one._cache['datasets'].loc[(eid, did), 'qc'] = value
+        for _ in range(2):
+            with self.assertLogs('one.data.qc', logging.INFO) as lg:
+                self.one.load_dataset(eid, dsets.loc[dids[0], 'rel_path'], download_only=True)
+            # NB: Without an Alyx database, the message doesn't point to the data notices
+            expected = f'1 dataset of session {eid} has QC set to FAIL.'
+            self.assertEqual([expected], [r.getMessage() for r in lg.records])
+        with self.assertLogs('one.data.qc', logging.INFO) as lg:
+            self.one.load_datasets(eid, dsets.loc[dids, 'rel_path'].tolist(), download_only=True)
+        self.assertIn('2 datasets of session', lg.records[0].getMessage())
+
     def test_check_filesystem(self):
         """Test for One._check_filesystem.
 
@@ -1193,6 +1214,17 @@ class TestOneAlyx(unittest.TestCase):
         """Ensure the ONE mode is local and that the cache isn't saved when ONE is deleted."""
         self.one.mode = 'local'
         self.one._cache['_meta']['saved_time'] = datetime.datetime.max
+
+    def test_check_filesystem_logs_qc(self):
+        """Test OneAlyx._check_filesystem logs the QC of datasets, pointing to their notices."""
+        eid = self.one._cache['datasets'].index.unique('eid')[0]
+        datasets = self.one._cache['datasets'].loc[[eid]].iloc[:2].copy()
+        datasets['qc'] = 'FAIL'
+        with self.assertLogs('one.data.qc', logging.WARNING) as lg:
+            self.one._check_filesystem(datasets, offline=True, update_exists=False)
+        expected = (f'2 datasets of session {eid} have QC set to FAIL; '
+                    f"see one.list_notices('{eid}') for known issues.")
+        self.assertEqual(expected, lg.records[0].getMessage())
 
     def test_type2datasets(self):
         """Test OneAlyx.type2datasets."""
@@ -2491,7 +2523,7 @@ class TestOneSetup(unittest.TestCase):
 
 
 class TestDefaultLogging(unittest.TestCase):
-    """Test one.api._setup_default_logging."""
+    """Test one.util.setup_default_logging."""
 
     def setUp(self):
         # Start each test with no handlers on the 'one' or root logger, as in a fresh session
@@ -2508,35 +2540,41 @@ class TestDefaultLogging(unittest.TestCase):
 
     def test_setup_default_logging(self):
         """Test a stream handler is added at INFO level, only once."""
-        one.api._setup_default_logging()
+        one.util.setup_default_logging()
         self.assertEqual(logging.INFO, self.log.level)
         self.assertEqual(['one_auto'], [h.name for h in self.log.handlers])
-        one.api._setup_default_logging()
+        one.util.setup_default_logging()
         self.assertEqual(1, len(self.log.handlers), 'failed to avoid duplicate handlers')
+        # The messages give the logger name in place of the file name and line number
+        record = logging.LogRecord(
+            'one.data.qc', logging.WARNING, 'api.py', 660, 'msg', None, None)
+        message = self.log.handlers[0].format(record)
+        self.assertIn('one.data.qc msg', message)
+        self.assertNotIn('api.py', message)
 
     def test_respects_user_configuration(self):
         """Test nothing is changed when the user has configured logging or opted out."""
         # Handlers on the root logger, e.g. from logging.basicConfig
         with mock.patch.object(logging.getLogger(), 'handlers', [logging.NullHandler()]):
-            one.api._setup_default_logging()
+            one.util.setup_default_logging()
         self.assertFalse(self.log.handlers)
         # Silent mode
-        one.api._setup_default_logging(silent=True)
+        one.util.setup_default_logging(silent=True)
         self.assertFalse(self.log.handlers)
         # Environment variable
         with mock.patch.dict('os.environ', {'ONE_USE_LOGGING': 'false'}):
-            one.api._setup_default_logging()
+            one.util.setup_default_logging()
         self.assertFalse(self.log.handlers)
         self.assertEqual(logging.NOTSET, self.log.level)
         # A level set by the user without a handler should be kept
         self.log.setLevel(logging.WARNING)
-        one.api._setup_default_logging()
+        one.util.setup_default_logging()
         self.assertEqual(logging.WARNING, self.log.level)
         self.assertTrue(self.log.handlers)
 
     def test_instantiation(self):
         """Test logging is set up on instantiation, respecting the web client's silent flag."""
-        with mock.patch('one.api._setup_default_logging') as setup, \
+        with mock.patch('one.util.setup_default_logging') as setup, \
                 tempfile.TemporaryDirectory() as tempdir:
             One(cache_dir=tempdir)
             setup.assert_called_once_with(silent=False)
@@ -2680,6 +2718,66 @@ class TestOneMisc(unittest.TestCase):
             autocomplete('dtypes', search_terms)
         with self.assertRaises(ValueError):
             autocomplete('dat', search_terms)
+
+    def test_log_dataset_qc(self):
+        """Test one.util.log_dataset_qc."""
+        eids = [UUID(int=1), UUID(int=2)]
+        dids = [UUID(int=i) for i in range(3, 9)]
+        index = pd.MultiIndex.from_arrays([eids * 3, dids], names=['eid', 'id'])
+        qc = ['FAIL', 'WARNING', 'CRITICAL', 'PASS', 'WARNING', 'NOT_SET']
+        datasets = pd.DataFrame({'qc': qc}, index=index).sort_index()
+        session = datasets.loc[[eids[0]]]  # QC of FAIL, CRITICAL and WARNING
+        # No datasets of WARNING or worse
+        with self.assertNoLogs('one.data.qc', logging.INFO):
+            log_dataset_qc(datasets.loc[[eids[1]]].iloc[[1, 2]])  # PASS and NOT_SET
+        # Without a QC column
+        with self.assertNoLogs('one.data.qc', logging.INFO):
+            log_dataset_qc(datasets.drop(columns='qc'))
+
+        # Logged at the WARNING level if any is FAIL or CRITICAL, worst QC first
+        with self.assertLogs('one.data.qc', logging.INFO) as lg:
+            log_dataset_qc(session)
+        self.assertEqual(logging.WARNING, lg.records[0].levelno)
+        expected = (f'3 datasets of session {eids[0]} have QC set to '
+                    'CRITICAL (1) or FAIL (1) or WARNING (1).')
+        self.assertEqual(expected, lg.records[0].getMessage())
+        # Otherwise at the INFO level
+        with self.assertLogs('one.data.qc', logging.INFO) as lg:
+            log_dataset_qc(datasets.loc[[eids[1]]])
+        self.assertEqual(logging.INFO, lg.records[0].levelno)
+        expected = f'1 dataset of session {eids[1]} has QC set to WARNING.'
+        self.assertEqual(expected, lg.records[0].getMessage())
+
+        # Pointing to the data notices of a session, of several sessions, or of the datasets
+        with self.assertLogs('one.data.qc', logging.INFO) as lg:
+            log_dataset_qc(session, notices=True)
+        self.assertTrue(lg.records[0].getMessage().endswith(
+            f"; see one.list_notices('{eids[0]}') for known issues."))
+        with self.assertLogs('one.data.qc', logging.INFO) as lg:
+            log_dataset_qc(datasets, notices=True)
+        expected = ('4 datasets have QC set to CRITICAL (1) or FAIL (1) or WARNING (2); '
+                    f'see one.list_notices({list(map(str, eids))}) for known issues.')
+        self.assertEqual(expected, lg.records[0].getMessage())
+        with self.assertLogs('one.data.qc', logging.INFO) as lg:
+            log_dataset_qc(session.droplevel('eid'), notices=True)
+        expected = ('3 datasets have QC set to CRITICAL (1) or FAIL (1) or WARNING (1); '
+                    f'see one.list_notices(datasets={list(map(str, session.index.unique("id")))}) '
+                    'for known issues.')
+        self.assertEqual(expected, lg.records[0].getMessage())
+
+        # The logger's level filters the messages.  NB: assertLogs and assertNoLogs set the level
+        # of the logger they're given, so these use the parent logger
+        logger = logging.getLogger('one.data.qc')
+        self.addCleanup(logger.setLevel, logger.level)
+        logger.setLevel(logging.WARNING)
+        with self.assertNoLogs('one', logging.INFO):
+            log_dataset_qc(datasets.loc[[eids[1]]])  # QC WARNING
+        with self.assertLogs('one', logging.INFO) as lg:
+            log_dataset_qc(session)  # QC FAIL
+        self.assertEqual('one.data.qc', lg.records[0].name)
+        logger.setLevel(logging.ERROR)
+        with self.assertNoLogs('one', logging.INFO):
+            log_dataset_qc(datasets)
 
     def test_LazyID(self):
         """Test one.util.LazyID."""

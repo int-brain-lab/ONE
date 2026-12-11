@@ -274,8 +274,15 @@ for _, notice in notices.iterrows():
     print(notice['name'], notice['description'], sep='\n')
 ```
 
-When you load datasets covered by data notices, ONE logs a warning once for each dataset, telling you
-how to list them.  The datasets table also has a `notice_count` column with the number of notices
-covering each dataset, e.g. `one.list_datasets(eid, details=True)['notice_count']`.
+When you load datasets with a QC of WARNING or worse, ONE logs their QC values and how to list
+their notices.  The message is logged at the WARNING level if any dataset has a QC of FAIL or CRITICAL,
+otherwise at the INFO level.  These messages come from the 'one.data.qc' logger, so you can filter
+them by setting its level:
+
+```python
+import logging
+logging.getLogger('one.data.qc').setLevel(logging.WARNING)  # only log QC of FAIL or CRITICAL
+logging.getLogger('one.data.qc').setLevel(logging.ERROR)  # log no QC values
+```
 
 For more information, see [Listing data notices](notebooks/one_list/one_list.html#Listing-data-notices).

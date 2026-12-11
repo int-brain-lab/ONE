@@ -22,7 +22,7 @@ import packaging.version
 
 from iblutil.io import parquet, hashfile
 from iblutil.io.params import FileLock
-from iblutil.util import Bunch, flatten, ensure_list, Listable, setup_logger
+from iblutil.util import Bunch, flatten, ensure_list, Listable
 
 import one.params
 import one.webclient as wc
@@ -46,34 +46,6 @@ REVISION_LAST_BEFORE = os.environ.get('ONE_REVISION_LAST_BEFORE')
 """str: If set, the revision string to use when loading data before a given date."""
 
 _logger.debug('ONE_SAVE_ON_DELETE: %s', SAVE_ON_DELETE)
-
-
-def _setup_default_logging(silent=False):
-    """Display ONE's INFO log messages, unless logging has already been configured.
-
-    Without any configuration, Python only displays messages of level WARNING and above.  This
-    adds a stream handler to the 'one' logger so that users see informative messages (e.g. those
-    from the Alyx-API-Notice response header). Nothing is changed if the 'one' logger or any of
-    its ancestors (including the root logger) already has handlers, so applications that
-    configure logging themselves are unaffected.
-
-    Parameters
-    ----------
-    silent : bool
-        If true, logging is not configured.
-
-    Notes
-    -----
-    Set the environment variable ONE_USE_LOGGING to '0' to deactivate this behaviour.
-
-    """
-    if silent or os.environ.get('ONE_USE_LOGGING', '1').casefold() not in ('1', 'true', 'yes'):
-        return
-    log = logging.getLogger('one')
-    if log.hasHandlers():
-        return
-    # Respect a level the user may have set without adding a handler
-    setup_logger('one', level=log.level or logging.INFO)
 
 
 class One(ConversionMixin):
@@ -109,7 +81,7 @@ class One(ConversionMixin):
         # get parameters override if inputs provided
         super().__init__()
         web_client = getattr(self, '_web_client', None)  # May already be set by subclass
-        _setup_default_logging(silent=getattr(web_client, 'silent', False))
+        util.setup_default_logging(silent=getattr(web_client, 'silent', False))
         if not getattr(self, 'cache_dir', None):  # May already be set by subclass
             self.cache_dir = cache_dir or one.params.get_cache_dir()
         self._tables_dir = tables_dir or self.cache_dir
@@ -615,7 +587,8 @@ class One(ConversionMixin):
         Given a set of datasets, check whether records correctly reflect the filesystem.
         Called by load methods, this returns a list of file paths to load and return.
         This changes datasets frame, calls _update_cache(sessions=None, datasets=None) to
-        update and save tables.  Download_datasets may also call this function.
+        update and save tables.  Download_datasets may also call this function.  The QC values
+        of datasets that are WARNING or worse are logged (see `one.util.log_dataset_qc`).
 
         Parameters
         ----------
@@ -647,6 +620,7 @@ class One(ConversionMixin):
             return []
         else:
             datasets = datasets.copy()
+        util.log_dataset_qc(datasets, notices=isinstance(self, OneAlyx))
         indices_to_download = []  # indices of datasets that need (re)downloading
         files = []  # file path list to return
         # If the session_path field is missing from the datasets table, fetch from sessions table
