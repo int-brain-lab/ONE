@@ -274,4 +274,8 @@ for _, notice in notices.iterrows():
     print(notice['name'], notice['description'], sep='\n')
 ```
 
+When you load datasets covered by data notices, ONE logs a warning once for each dataset, telling you
+how to list them.  The datasets table also has a `notice_count` column with the number of notices
+covering each dataset, e.g. `one.list_datasets(eid, details=True)['notice_count']`.
+
 For more information, see [Listing data notices](notebooks/one_list/one_list.html#Listing-data-notices).

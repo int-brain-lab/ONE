@@ -186,12 +186,27 @@ class NoticeImportance(IntEnum):
 
     This enumeration is used by the Alyx database.  Data notices describe known issues with
     datasets (see `one.api.OneAlyx.list_notices`).
+
+    A notice's importance reflects how much the issue affects analyses of the datasets it covers,
+    whereas a dataset's QC value (see `QC`) rates the quality of that individual dataset.  A
+    notice that explains the QC values of the datasets it covers should usually have the
+    corresponding level: CRITICAL for CRITICAL QC, MAJOR for FAIL and MINOR for WARNING.
     """
 
     CRITICAL = 50
+    """
+    Data are wrong or unusable for most analyses, e.g. events aligned to the wrong clock.  Do not
+    use them, or redo any results built on them.
+    """
     MAJOR = 40
+    """
+    Results of common analyses change, e.g. a variable in the wrong units.  Read the notice and
+    exclude or correct the affected data.
+    """
     MINOR = 30
+    """Limited effect, relevant only to specific analyses, e.g. a few trials affected."""
     INSIGNIFICANT = 20
+    """For information only, with no expected effect on analyses, e.g. a metadata correction."""
 
     @staticmethod
     def validate(v):
