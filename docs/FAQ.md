@@ -107,6 +107,17 @@ To log in as someone else temporarily:
 one.alyx.authenticate(username='other_user', cache_token=False, force=True)
 ```
 
+## How do I stop ONE remembering my login?
+By default ONE saves your login token so you are not asked for your password again. To log in
+without saving it, for example on a shared computer, pass `stay_logged_in=False`:
+```python
+from one.api import ONE
+one = ONE(username='my_user', password='my_password', stay_logged_in=False)
+```
+This applies to every login that instance makes, including when you are prompted for a password.
+Logging in this way also removes any token previously saved for you. Without a password, however,
+ONE uses an already saved token rather than logging in again: call `one.alyx.logout()` to remove it.
+
 ## How do I sign in if my account has no password?
 Accounts created through an identity provider such as ORCiD have no password. They authenticate
 with an API token instead, shown on the database's `/me` page (for the public database,
@@ -242,3 +253,36 @@ You can then load the datasets with list_datasets and load_datasets:
 dsets = one.list_datasets(eid, qc='WARNING', ignore_qc_not_set=True)
 data, info = one.load_datasets(eid, dsets)
 ```
+
+Data notices may explain a dataset's QC value, and reading them is advised before using the data
+in an analysis (see [this question](#how-do-i-find-out-about-known-issues-with-the-data)).
+
+## How do I find out about known issues with the data?
+Known issues with datasets are described by data notices, which may also explain a dataset's QC value.
+We advise reading the notices for your data before using it in an analysis.  In remote mode, you can
+list the notices covering any dataset of one or more sessions, or covering a set of datasets:
+
+```python
+one = ONE()
+# The names of the notices covering any dataset of a session
+notices = one.list_notices(eid)
+
+# The notices covering a set of datasets, along with their descriptions
+dsets = one.list_datasets(eid, qc='WARNING', ignore_qc_not_set=True, details=True)
+notices = one.list_notices(datasets=dsets, details=True)
+for _, notice in notices.iterrows():
+    print(notice['name'], notice['description'], sep='\n')
+```
+
+When you load datasets with a QC of WARNING or worse, ONE logs their QC values and how to list
+their notices.  The message is logged at the WARNING level if any dataset has a QC of FAIL or CRITICAL,
+otherwise at the INFO level.  These messages come from the 'one.data.qc' logger, so you can filter
+them by setting its level:
+
+```python
+import logging
+logging.getLogger('one.data.qc').setLevel(logging.WARNING)  # only log QC of FAIL or CRITICAL
+logging.getLogger('one.data.qc').setLevel(logging.ERROR)  # log no QC values
+```
+
+For more information, see [Listing data notices](notebooks/one_list/one_list.html#Listing-data-notices).

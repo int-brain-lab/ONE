@@ -1,6 +1,22 @@
 # Changelog
 
-## [Latest](https://github.com/int-brain-lab/ONE/commits/main) [3.6.2]
+## [Latest](https://github.com/int-brain-lab/ONE/commits/main) [3.7.0]
+This release adds support for Alyx data notices, which describe known issues with datasets.
+
+### Added
+
+- AlyxClient `stay_logged_in` kwarg and attribute set whether auth tokens are cached; it is the default for `authenticate`'s `cache_token` arg
+- OneAlyx.list_notices method lists the data notices covering given sessions and/or datasets
+- one.alf.spec.NoticeImportance enumeration of data notice importance levels, with a definition of each level
+- Load methods log the QC values of datasets that are WARNING or worse, pointing to their data notices; set the level of the 'one.data.qc' logger to filter these messages
+- Documentation on listing data notices, which may explain dataset QC values and should be read before analysis
+
+### Modified
+
+- ONE's default log messages give the logger name (e.g. 'one.data.qc') in place of the file name and line number, so users know which logger to configure
+- one.api._setup_default_logging moved to one.util.setup_default_logging
+
+## [3.6.2]
 This release adds logging configuration and support for pandas 3.1.
 
 ### Modified

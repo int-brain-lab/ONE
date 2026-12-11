@@ -1,5 +1,7 @@
 """Decorators and small standalone functions for api module."""
 import re
+import os
+import collections
 from uuid import UUID
 import logging
 import fnmatch
@@ -11,13 +13,105 @@ from collections.abc import Mapping
 import pandas as pd
 import numpy as np
 from pyarrow.lib import ArrowInvalid
-from iblutil.util import ensure_list
+import colorlog
+from iblutil.util import ensure_list, setup_logger, LOG_DATE_FORMAT, LOG_COLORS
 
 import one.alf.exceptions as alferr
 from one.alf.path import rel_path_parts
 from one.alf.spec import QC, FILE_SPEC, regex as alf_regex
 
 logger = logging.getLogger(__name__)
+qc_logger = logging.getLogger('one.data.qc')
+"""logging.Logger: Logs the QC of datasets as they are loaded; set its level to filter these."""
+LOG_FORMAT_STR = '%(asctime)s %(levelname)-8s %(name)s %(message)s'
+"""str: The format of ONE's default log messages, which give the logger name to configure."""
+
+
+def setup_default_logging(silent=False):
+    """Display ONE's INFO log messages, unless logging has already been configured.
+
+    Without any configuration, Python only displays messages of level WARNING and above.  This
+    adds a stream handler to the 'one' logger so that users see informative messages (e.g. those
+    from the Alyx-API-Notice response header).  The messages give the name of the logger that
+    logged them, so that users know which logger to configure, e.g. 'one.data.qc' (see
+    `log_dataset_qc`).  Nothing is changed if the 'one' logger or any of its ancestors
+    (including the root logger) already has handlers, so applications that configure logging
+    themselves are unaffected.
+
+    Parameters
+    ----------
+    silent : bool
+        If true, logging is not configured.
+
+    Notes
+    -----
+    Set the environment variable ONE_USE_LOGGING to '0' to deactivate this behaviour.
+
+    """
+    if silent or os.environ.get('ONE_USE_LOGGING', '1').casefold() not in ('1', 'true', 'yes'):
+        return
+    log = logging.getLogger('one')
+    if log.hasHandlers():
+        return
+    # Respect a level the user may have set without adding a handler
+    setup_logger('one', level=log.level or logging.INFO)
+    # Give the logger name in place of iblutil's file name and line number
+    formatter = colorlog.ColoredFormatter(
+        '%(log_color)s' + LOG_FORMAT_STR, LOG_DATE_FORMAT, log_colors=LOG_COLORS)
+    for handler in log.handlers:  # NB: Only those just added, as the logger had none
+        handler.setFormatter(formatter)
+
+
+def log_dataset_qc(datasets, notices=False):
+    """Log the QC values of datasets that are WARNING or worse.
+
+    Called by the load methods, this makes no queries.  The messages are logged by the
+    'one.data.qc' logger: at the WARNING level if any dataset has a QC of FAIL or CRITICAL,
+    otherwise at the INFO level.  Set the logger's level to filter them, e.g.
+    ``logging.getLogger('one.data.qc').setLevel(logging.ERROR)`` logs none.
+
+    Parameters
+    ----------
+    datasets : pandas.DataFrame
+        A datasets table indexed by dataset ID, and optionally by session ID.
+    notices : bool
+        If true, the message gives a `OneAlyx.list_notices` call that lists the data notices of
+        the datasets, which may explain their QC values.
+
+    Examples
+    --------
+    >>> log_dataset_qc(one.list_datasets(eid, details=True, keep_eid_index=True), notices=True)
+    3 datasets of session 4ecb5d24-f5cc-402c-be28-9d0f7cb14b3a have QC set to FAIL (1) or
+    WARNING (2); see one.list_notices('4ecb5d24-f5cc-402c-be28-9d0f7cb14b3a') for known issues.
+    """
+    # NB: WARNING is the highest level logged
+    if 'qc' not in datasets.columns or not qc_logger.isEnabledFor(logging.WARNING):
+        return
+    qc = datasets['qc'].dropna().astype(object).map(QC.validate)
+    qc = qc[qc >= QC.WARNING]
+    if qc.empty:
+        return
+    # NB: pandas may cast the QC enumerations to int
+    counts = sorted(collections.Counter(map(QC, qc)).items(), reverse=True)  # worst first
+    if len(counts) == 1:
+        levels = counts[0][0].name
+    else:
+        levels = ' or '.join(f'{level.name} ({count})' for level, count in counts)
+    n = len(qc)
+    eids = list(map(str, qc.index.unique('eid'))) if 'eid' in qc.index.names else []
+    session = f' of session {eids[0]}' if len(eids) == 1 else ''
+    message = f'{n} dataset{"s" if n > 1 else ""}{session} '
+    message += f'{"have" if n > 1 else "has"} QC set to {levels}'
+    target = None  # the arguments of a call that lists the data notices
+    if notices:
+        if eids:  # by session if possible
+            target = repr(eids[0] if len(eids) == 1 else eids)
+        elif 'id' in qc.index.names:
+            target = 'datasets=' + repr(list(map(str, qc.index.unique('id'))))
+    if target:
+        message += f'; see one.list_notices({target}) for known issues'
+    level = logging.WARNING if counts[0][0] >= QC.FAIL else logging.INFO
+    qc_logger.log(level, message + '.')
 
 
 def _match_path_pattern(series, pattern):

@@ -129,6 +129,9 @@ class QC(IntEnum):
     """Data QC outcomes.
 
     This enumeration is used by the Alyx database.  NB: Pandas cache tables use different codes.
+
+    Data notices may explain a dataset's QC value and should be read before using the data in an
+    analysis (see `one.api.OneAlyx.list_notices`).
     """
 
     CRITICAL = 50
@@ -176,6 +179,66 @@ class QC(IntEnum):
                 raise ValueError(f'{v} is not a valid QC')
         else:
             return QC(v)
+
+
+class NoticeImportance(IntEnum):
+    """Data notice importance levels.
+
+    This enumeration is used by the Alyx database.  Data notices describe known issues with
+    datasets (see `one.api.OneAlyx.list_notices`).
+
+    A notice's importance reflects how much the issue affects analyses of the datasets it covers,
+    whereas a dataset's QC value (see `QC`) rates the quality of that individual dataset.  A
+    notice that explains the QC values of the datasets it covers should usually have the
+    corresponding level: CRITICAL for CRITICAL QC, MAJOR for FAIL and MINOR for WARNING.
+    """
+
+    CRITICAL = 50
+    """
+    Data are wrong or unusable for most analyses, e.g. events aligned to the wrong clock.  Do not
+    use them, or redo any results built on them.
+    """
+    MAJOR = 40
+    """
+    Results of common analyses change, e.g. a variable in the wrong units.  Read the notice and
+    exclude or correct the affected data.
+    """
+    MINOR = 30
+    """Limited effect, relevant only to specific analyses, e.g. a few trials affected."""
+    INSIGNIFICANT = 20
+    """For information only, with no expected effect on analyses, e.g. a metadata correction."""
+
+    @staticmethod
+    def validate(v):
+        """Validate importance input and return equivalent enumeration.
+
+        Parameters
+        ----------
+        v : int, str, NoticeImportance
+            A NoticeImportance enumeration, or equivalent int value or name.
+
+        Returns
+        -------
+        NoticeImportance
+            The enumeration.
+
+        Raises
+        ------
+        ValueError
+            An invalid importance value was passed.
+
+        """
+        if isinstance(v, NoticeImportance):
+            return v
+        elif isinstance(v, str):
+            if v.isnumeric():
+                return NoticeImportance(int(v))
+            try:
+                return NoticeImportance[v.upper()]
+            except KeyError:
+                raise ValueError(f'{v} is not a valid data notice importance')
+        else:
+            return NoticeImportance(v)
 
 
 def path_pattern() -> str:

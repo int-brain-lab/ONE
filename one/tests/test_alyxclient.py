@@ -297,6 +297,38 @@ class TestAuthentication(unittest.TestCase):
         cached = getattr(one.params.get(TEST_DB_1['base_url']), 'TOKEN', {})
         self.assertNotIn(TEST_DB_1['username'], cached)
 
+    def test_stay_logged_in(self):
+        """Test that stay_logged_in sets the default for authenticate's cache_token arg."""
+        def cached_tokens():
+            return getattr(one.params.get(TEST_DB_1['base_url'], silent=True), 'TOKEN', {})
+
+        username = TEST_DB_1['username']
+        self.assertTrue(self.ac.stay_logged_in)
+        self.assertIn(username, cached_tokens())  # Cached by default on instantiation
+        self.ac.logout()
+
+        # Login on instantiation
+        ac = wc.AlyxClient(**TEST_DB_1, stay_logged_in=False)
+        self.assertTrue(ac.is_logged_in)
+        self.assertNotIn(username, cached_tokens())
+
+        # Deferred login on first request, with the user prompted for a password
+        ac = wc.AlyxClient(base_url=TEST_DB_1['base_url'], stay_logged_in=False, silent=False)
+        self.assertFalse(ac.is_logged_in)
+        with mock.patch('one.webclient.getpass', return_value=TEST_DB_1['password']), \
+                mock.patch('builtins.input', return_value=username):
+            ac.rest('users', 'list', no_cache=True)
+        self.assertTrue(ac.is_logged_in)
+        self.assertNotIn(username, cached_tokens())
+
+        # A cache_token arg affects only that call
+        ac.authenticate(username, TEST_DB_1['password'], cache_token=True)
+        self.assertIn(username, cached_tokens())
+        self.assertFalse(ac.stay_logged_in)
+        # A token is not cached, and the previously cached token is removed
+        ac.authenticate(username, TEST_DB_1['password'])
+        self.assertNotIn(username, cached_tokens())
+
     def test_authenticate_token_prompt(self):
         """A blank password at the prompt should fall through to asking for a token."""
         ac = self.ac
