@@ -243,7 +243,7 @@ class TestREST(unittest.TestCase):
         wr_sub2 = self.alyx.rest('water-restriction', 'list', subject='algernon')  # recommended
         # enforce test logic
         expected = {'end_time', 'reference_weight', 'start_time', 'subject', 'water_type'}
-        self.assertTrue(expected >= set(all_wr[0].keys()))
+        self.assertLessEqual(expected, set(all_wr[0].keys()))
         self.assertTrue(len(all_wr) > len(wr_sub2))
 
     def test_list_pk_query(self):
