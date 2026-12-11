@@ -168,7 +168,7 @@ class TestREST(unittest.TestCase):
         nickname = f'foobar_{uuid4().hex[:8]}'
         newsub = {
             'nickname': nickname,
-            'responsible_user': 'olivier',
+            'responsible_user': TEST_DB_1['username'],
             'birth_date': '2019-06-15',
             'death_date': None,
             'lab': 'cortexlab',
@@ -266,7 +266,7 @@ class TestREST(unittest.TestCase):
 
     def test_note_with_picture_upload(self):
         """Test adding session note with attached picture."""
-        my_note = {'user': 'olivier',
+        my_note = {'user': TEST_DB_1['username'],  # only a note's author may delete it
                    'content_type': 'session',
                    'object_id': self.EID,
                    'text': 'gnagnagna'}
