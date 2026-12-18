@@ -1967,14 +1967,32 @@ class OneAlyx(One):
         """
         query = 'session__isnull,True'  # ',data_repository_name__endswith,aggregates'
         all_aggregates = self.alyx.rest('datasets', 'list', django=query)
-        records = datasets2records(all_aggregates).droplevel('eid')
+        records = datasets2records(all_aggregates, additional=['collection']).droplevel('eid')
         # Since rel_path for public FI file records starts with 'public/aggregates' instead of just
         # 'aggregates', we should discard the file path parts before 'aggregates' (if present)
         records['rel_path'] = records['rel_path'].str.replace(
             r'^[\w\/]+(?=aggregates\/)', '', n=1, regex=True)
-        # The relation is the first part after 'aggregates', i.e. the second part
-        records['relation'] = records['rel_path'].map(
-            lambda x: x.split('aggregates')[-1].split('/')[1].casefold())
+
+        def collection_parts(collection) -> list:
+            """Split a dataset collection field into its parts."""
+            if not isinstance(collection, str):
+                return []
+            return [part for part in collection.strip('/').split('/') if part]
+
+        def path_relation(p) -> str:
+            """Extract relation from relative path, falling back to the aggregates convention."""
+            # The relation is the first part after 'aggregates', i.e. the second part
+            parts = p.split('aggregates')[-1].split('/')
+            return parts[1] if len(parts) > 1 else ''
+
+        def record_relation(record) -> str:
+            """Return the relation of a record, preferring its collection field."""
+            # The collection is e.g. 'Subjects' or 'Subjects/<lab>/<nickname>'
+            parts = collection_parts(record.get('collection'))
+            return (parts[0] if parts else path_relation(record['rel_path'])).casefold()
+
+        records['relation'] = (records.apply(record_relation, axis=1) if not records.empty
+                               else pd.Series(dtype=object))
         records = records[records['relation'] == relation.casefold()]
 
         def path2id(p) -> str:
@@ -1983,7 +2001,17 @@ class OneAlyx(One):
             idx = list(map(str.casefold, parts)).index(relation.casefold()) + 1
             return '/'.join(parts[idx:])
 
-        records['identifier'] = records['rel_path'].map(path2id)
+        def record_identifier(record) -> str:
+            """Return the identifier of a record, preferring its collection field."""
+            parts = collection_parts(record.get('collection'))
+            # A collection such as 'Subjects/<lab>/<nickname>' holds the identifier itself
+            if len(parts) > 1 and parts[0].casefold() == relation.casefold():
+                return '/'.join(parts[1:])
+            return path2id(record['rel_path'])
+
+        records['identifier'] = (records.apply(record_identifier, axis=1) if not records.empty
+                                 else pd.Series(dtype=object))
+        records = records.drop(columns='collection', errors='ignore')
         if identifier is not None:
             # NB: We avoid exact matches as most users will only include subject, not lab/subject
             records = records[records['identifier'].str.contains(identifier)]

@@ -1527,6 +1527,49 @@ class TestOneAlyx(unittest.TestCase):
             self.assertIsInstance(dsets.file_size.dtype, pd.UInt64Dtype)
             self.assertTrue(dsets.file_size.isna().all())
 
+    def test_list_aggregates_collection(self):
+        """Test OneAlyx.list_aggregates uses the dataset collection field (issue #217)."""
+        def mock_dataset(uuid, collection, data_url):
+            return {'url': uuid, 'session': None, 'file_size': None, 'hash': '',
+                    'collection': collection, 'default_dataset': True, 'qc': 'NOT_SET',
+                    'file_records': [{'data_url': data_url, 'exists': True,
+                                      'data_repository': 'aws_aggregates'}]}
+
+        base = 'https://ibl-brain-wide-map-public.s3.amazonaws.com/'
+        mock_ds = [
+            # Collection holding the relation and identifier
+            mock_dataset('3ef042c6-82a4-426c-9aa9-be3b48d86652', 'Subjects/cortexlab/KS051',
+                         base + 'aggregates/Subjects/cortexlab/KS051/'
+                         'trials.table.3ef042c6-82a4-426c-9aa9-be3b48d86652.pqt'),
+            # Collection holding the relation and identifier, stored outside 'aggregates/'
+            mock_dataset('7bdb08d6-b166-43d8-8981-816cf616d291',
+                         'Subjects/mrsicflogellab/IBL_005',
+                         base + 'Subjects/mrsicflogellab/IBL_005/'
+                         'trials.table.7bdb08d6-b166-43d8-8981-816cf616d291.pqt'),
+            # Collection holding only the relation, identifier taken from the path
+            mock_dataset('74dfb745-a7dc-4672-ace6-b556876c80cb', 'Subjects',
+                         base + 'aggregates/Subjects/mainenlab/ZM_1085/'
+                         'trials.table.74dfb745-a7dc-4672-ace6-b556876c80cb.pqt'),
+            # A different relation
+            mock_dataset('7a5e9e11-d700-47a9-8696-3f0dcffb2257', 'Tags/my_tag',
+                         base + 'aggregates/Tags/my_tag/'
+                         'trials.table.7a5e9e11-d700-47a9-8696-3f0dcffb2257.pqt'),
+        ]
+        with mock.patch.object(self.one.alyx, 'rest', return_value=mock_ds):
+            dsets = self.one.list_aggregates('subjects')
+            self.assertEqual(len(dsets), 3)
+            self.assertCountEqual(
+                dsets['identifier'],
+                ['cortexlab/KS051', 'mrsicflogellab/IBL_005', 'mainenlab/ZM_1085'])
+            self.assertTrue(all(dsets['relation'] == 'subjects'))
+            self.assertNotIn('collection', dsets.columns)
+            # Filtering by identifier
+            dsets = self.one.list_aggregates('subjects', 'mrsicflogellab/IBL_005')
+            self.assertEqual(dsets['identifier'].tolist(), ['mrsicflogellab/IBL_005'])
+            dsets = self.one.list_aggregates('tags', 'my_tag')
+            self.assertEqual(dsets['identifier'].tolist(), ['my_tag'])
+            self.assertTrue(self.one.list_aggregates('foobar').empty)
+
     def test_load_aggregate(self):
         """Test OneAlyx.load_aggregate."""
         # Test object not found on disk
