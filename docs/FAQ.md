@@ -242,3 +242,6 @@ You can then load the datasets with list_datasets and load_datasets:
 dsets = one.list_datasets(eid, qc='WARNING', ignore_qc_not_set=True)
 data, info = one.load_datasets(eid, dsets)
 ```
+
+## How do I use ONE with parallel processes?
+A shared download cache directory can be used by several processes, provided it belongs to a single database.  Download the datasets the workers need before starting the parallel stage, so that the workers only read files that are already on disk, and do not let two processes download the same dataset at the same time.  If the workers need cache tables, save or download them beforehand in a single process and instantiate ONE in each worker with `mode='local'`, rather than calling `save_cache` or `load_cache` from the workers.  See the [guide to running ONE with multi-process workflows](notebooks/recording_data_access.ipynb) for an example.
